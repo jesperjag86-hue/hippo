@@ -21,15 +21,17 @@ def hiro_invoice_lines() -> list[dict] | None:
     import subprocess
     from pathlib import Path
 
-    hiro = Path(os.environ.get("HIRO_PROJECT_DIR", Path(__file__).resolve().parents[2] / "hiro"))
-    if not (hiro / "dummy_data" / "insurance.py").is_file():
+    hiro = Path(os.environ.get("HIRO_PROJECT_DIR", Path(__file__).resolve().parents[3] / "hiro"))
+    backend = hiro / "backend"  # the hiro project's Python (its hyperparams.py is in the project root)
+    if not (backend / "dummy_data" / "insurance.py").is_file():
         return None
     code = ("import json; from dummy_data.insurance import insurance_specs; "
             "print(json.dumps([{**l, 'issuer': s.insurer[0], 'customer': s.policyholder[0], 'currency': s.currency} "
             "for s in insurance_specs() for l in s.expected()['lines'] if l['policy_number'] and l['cover'] "
             "not in ('discount', 'fee')]))")
-    out = subprocess.run(["uv", "run", "--quiet", "--project", str(hiro), "python", "-c", code],
-                         cwd=hiro, capture_output=True, text=True, timeout=120)
+    out = subprocess.run(["uv", "run", "--quiet", "--project", str(backend), "python", "-c", code],
+                         cwd=backend, capture_output=True, text=True, timeout=120,
+                         env={**os.environ, "PYTHONPATH": str(hiro)})
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 

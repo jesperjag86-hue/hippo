@@ -7,7 +7,9 @@ name: policy-pipeline
 
 services:
   hippo-pipeline:
-    build: .
+    build:
+      context: ../..   # the project root: hyperparams.py and backend/
+      dockerfile: backend/Dockerfile
     image: policy-pipeline-api
     env_file: .env          # LLAMA_CLOUD_API_KEY, LLAMA_CLOUD_BASE_URL, GEMINI_API_KEY
     read_only: true         # requests read and write no files; nothing can be stored
@@ -35,7 +37,9 @@ services:
   # Keeps the runs (runs/), in hippo-db. Standalone it has no Horizon and no mailbox,
   # so /runs stays empty; inside Horizon the mail handler hands it the policies.
   hippo-runs:
-    build: .
+    build:
+      context: ../..   # the project root: hyperparams.py and backend/
+      dockerfile: backend/Dockerfile
     image: policy-pipeline-api
     entrypoint: ["python", "-m", "runs"]
     environment:
@@ -60,7 +64,7 @@ services:
     restart: unless-stopped
 
   hippo-web:
-    build: ./frontend
+    build: ../../frontend
     image: policy-pipeline-web
     ports:
       - "${PORT:-8081}:8080"   # 8080 is HIRO's page on this machine

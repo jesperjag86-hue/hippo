@@ -6,7 +6,9 @@ PORT ?= 8081
 API_DEV_PORT := 8020
 # Local dev web page (5180 is HIRO's)
 WEB_DEV_PORT := 5181
-COMPOSE := docker compose
+COMPOSE := docker compose -f deploy/docker/compose.yaml
+# Python runs in backend/, with the project root (hyperparams.py) on its path
+PY := cd backend && PYTHONPATH=$(CURDIR) uv run
 # Horizon's mail handler project, for `make demo-mails`
 MAILHANDLER_DIR ?= ../mailhandler
 
@@ -53,17 +55,17 @@ open: ## Open the web page in the browser
 # --- Local development -----------------------------------------------------------
 
 install: ## Install Python and front-end dependencies
-	uv sync
+	cd backend && uv sync
 	cd frontend && npm ci
 
-dev-api: ## Run the API locally on :8020 (keys from .env)
+dev-api: ## Run the API locally on :8020 (keys from deploy/docker/.env)
 	@echo ""
 	@echo "  API:        http://localhost:$(API_DEV_PORT)"
 	@echo "  Health:     http://localhost:$(API_DEV_PORT)/health"
 	@echo "  API docs:   http://localhost:$(API_DEV_PORT)/docs"
 	@echo "  Web page:   run 'make dev-web' in another terminal, then open http://localhost:$(WEB_DEV_PORT)"
 	@echo ""
-	uv run --env-file .env python main.py --serve --port $(API_DEV_PORT)
+	cd backend && PYTHONPATH=$(CURDIR) uv run --env-file ../deploy/docker/.env python main.py --serve --port $(API_DEV_PORT)
 
 dev-web: ## Run the web page with hot reload on :5181 (needs `make dev-api`)
 	@echo ""
@@ -73,23 +75,23 @@ dev-web: ## Run the web page with hot reload on :5181 (needs `make dev-api`)
 	cd frontend && npm run dev -- --port $(WEB_DEV_PORT) --strictPort
 
 dev-runs: ## Run the run service locally on :8021 (reads with `make dev-api`; data in .runs-data/)
-	uv run python -m runs
+	$(PY) python -m runs
 
 run: ## Run the pipeline on .data/ (CLI, writes .run/, uses .cache/)
-	uv run python main.py
+	$(PY) python main.py $(ARGS)
 
 samples: ## Create the sample policies + answer files in .data/
-	uv run python -m dummy_data
+	$(PY) python -m dummy_data $(ARGS)
 
 demo-mails: ## Write the demo mails (the policies behind HIRO's invoices) into the mail handler's data/demo_mails
-	uv run python -m dummy_data --mails $(MAILHANDLER_DIR)/data/demo_mails
+	$(PY) python -m dummy_data --mails $(abspath $(MAILHANDLER_DIR))/data/demo_mails
 
 # --- Tests --------------------------------------------------------------------------
 
 test: test-py test-web ## Run all tests (no API calls, no credits)
 
 test-py: ## Python tests
-	uv run pytest -q
+	$(PY) pytest -q
 
 test-web: ## Front-end tests (Vitest)
 	cd frontend && npm run test
@@ -101,7 +103,7 @@ clean: ## Stop containers, remove the built images and frontend/dist (keeps .cac
 	rm -rf frontend/dist
 
 clean-cache: ## Delete .cache/ (next run re-parses: LlamaParse credits + LLM calls)
-	rm -rf .cache
+	rm -rf backend/.cache
 
 clean-runs: ## Delete all run folders in .run/
-	rm -rf .run
+	rm -rf backend/.run

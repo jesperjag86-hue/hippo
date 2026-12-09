@@ -4,14 +4,32 @@ Reads insurance policy PDFs (policy schedules, certificates, renewals) and extra
 
 It has the same layout as the hiro project (the invoice pipeline, `../hiro`): `main.py` and `hyperparams.py` at the root, the steps in `pipeline/`, the run service that keeps the results in `runs/`, the web page in `frontend/`, sample data in `dummy_data/`.
 
+## Layout
+
+Like Horizon's: one folder per part, and only what you edit most in the root.
+
+```
+README.md  Makefile  CLAUDE.md
+hyperparams.py      every setting of the pipeline (models, prompts, rules): edit here
+backend/            the Python: main.py (the graph), pipeline/, runs/ (the run service), dummy_data/, tests/,
+                    pyproject.toml, Dockerfile (built from the root: docker build -f backend/Dockerfile .)
+frontend/           the web page
+deploy/docker/      compose.yaml, and .env with the keys (copy .env.example)
+
+```
+
+`make` runs everything from the right folder; Python runs in `backend/` with the root on its path,
+so `import hyperparams` finds `hyperparams.py`. Data, runs and the cache are in `backend/.data`,
+`backend/.run` and `backend/.cache`.
+
 ## Quick start
 
 ```bash
-uv sync
-uv run pytest
-uv run python -m dummy_data                  # the sample policies into .data/
-uv run python main.py                        # LlamaParse + Gemini (LLAMA_CLOUD_API_KEY and GEMINI_API_KEY in .env)
-uv run python main.py --strict               # exit 2 if any hyperparameter went unused
+make install
+make test-py
+make samples                  # the sample policies into .data/
+make run                        # LlamaParse + Gemini (LLAMA_CLOUD_API_KEY and GEMINI_API_KEY in .env)
+make run ARGS=--strict               # exit 2 if any hyperparameter went unused
 ```
 
 Run it twice: the second run is 100% cache hits and makes no LlamaParse or LLM calls. Tests never call an API: they parse locally and use fakes.
@@ -38,8 +56,8 @@ parse ──▶ policy ──▶ check ──┐
 `.data/` is not in the repository. To create the synthetic sample policies:
 
 ```bash
-uv run python -m dummy_data               # into .data/
-uv run python -m dummy_data --json-only   # only the answer files, existing PDFs untouched
+make samples               # into .data/
+make samples ARGS=--json-only   # only the answer files, existing PDFs untouched
 make demo-mails                           # the demo mails into ../mailhandler/data/demo_mails (MAILHANDLER_DIR=...)
 ```
 
@@ -62,7 +80,7 @@ Next to each `<name>.pdf` the script writes `<name>.json`: the correct answer (t
 
 ## Accuracy (development runs)
 
-`uv run python main.py` adds two evaluation nodes (`pipeline/evaluate.py`): `evaluate` compares each result with `<name>.json` and writes `eval.json` into the policy's run folder; `score` computes accuracy per key. The keys compared are the keys in the answer file. Numbers within 0.01, text ignoring case and surrounding spaces. The result is printed (`Accuracy: all keys right: 3/4 policies | premium 4/4 | ...`), stored in `run.json` and shown in `summary.md`.
+`make run` adds two evaluation nodes (`pipeline/evaluate.py`): `evaluate` compares each result with `<name>.json` and writes `eval.json` into the policy's run folder; `score` computes accuracy per key. The keys compared are the keys in the answer file. Numbers within 0.01, text ignoring case and surrounding spaces. The result is printed (`Accuracy: all keys right: 3/4 policies | premium 4/4 | ...`), stored in `run.json` and shown in `summary.md`.
 
 ## Front end (web page)
 
@@ -149,7 +167,7 @@ SELECT * FROM run_results WHERE task_short_id = 'by6f';
 SELECT field, COUNT(*) FROM corrections GROUP BY field ORDER BY 2 DESC;
 ```
 
-**Where it runs:** PostgreSQL in Docker (`hippo-db`, data in the `hippo-db-data` volume; on Azure: Azure Database for PostgreSQL – Flexible Server) and SQLite for the tests and `make dev-runs` (the same code, SQLAlchemy). `DATABASE_URL` decides. The tables are created on start when missing and never dropped; new nullable columns are added to an existing database. Other changes to existing tables are migrations: numbered steps in `migrations()` in `runs/store.py`, each run once per database (`schema_version`). There are none yet. `TEST_DATABASE_URL=postgresql://…/hippo_test uv run pytest tests/test_runs.py` also runs the run-service tests on PostgreSQL (it empties that database: never point it at real data).
+**Where it runs:** PostgreSQL in Docker (`hippo-db`, data in the `hippo-db-data` volume; on Azure: Azure Database for PostgreSQL – Flexible Server) and SQLite for the tests and `make dev-runs` (the same code, SQLAlchemy). `DATABASE_URL` decides. The tables are created on start when missing and never dropped; new nullable columns are added to an existing database. Other changes to existing tables are migrations: numbered steps in `migrations()` in `runs/store.py`, each run once per database (`schema_version`). There are none yet. `TEST_DATABASE_URL=postgresql://…/hippo_test make test-py tests/test_runs.py` also runs the run-service tests on PostgreSQL (it empties that database: never point it at real data).
 
 ## Run as a service (Docker)
 
