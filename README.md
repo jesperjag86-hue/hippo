@@ -102,6 +102,8 @@ cd frontend && npm run test                        # Vitest + Testing Library (A
 
 ## Inside Horizon (HIPPO)
 
+**Inside Horizon, the tables are in Horizon's one database**: database `horizon`, schema `hippo`, with the login `hippo` (password `HIPPO_DB_PASSWORD` in this project's `deploy/docker/.env`), which owns only that schema and starts there. Look them up with `make hippo-db` in horizon, or `make db` there for every app's schema; Horizon's README, "The database", has the picture. Run on its own (`make up` here), the app keeps its own small database.
+
 Horizon (the AI task board) runs this project as its policy app, HIPPO. Horizon holds no HIPPO code: this project reads, keeps and shows its results, and Horizon only gets a card per result (status, one line of text and a link). Compose here starts the same four containers Horizon would:
 
 | Container | What it does |
