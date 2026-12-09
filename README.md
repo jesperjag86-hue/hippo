@@ -43,7 +43,11 @@ uv run python -m dummy_data --json-only   # only the answer files, existing PDFs
 make demo-mails                           # the demo mails into ../mailhandler/data/demo_mails (MAILHANDLER_DIR=...)
 ```
 
-They are coupled with HIRO's three sample premium invoices (`../hiro/dummy_data/insurance.py`): for every policy those invoices bill there is a policy schedule here (`dummy_data/policies.py`) from the same insurer (Tryg in Danish, Länsförsäkringar in Swedish, Aviva in English), for the same policyholder and address, with the same policy number, cover, insured object, period and premium, plus what an invoice does not show: sum insured, deductible, coverage lines and exclusions. 20 schedules, one PDF per policy. Two differences are on purpose, so HIRO's check against HIPPO has something to find:
+They are coupled with HIRO's three sample premium invoices (`../hiro/dummy_data/insurance.py`): for every policy those invoices bill there is a policy schedule here (`dummy_data/policies.py`) from the same insurer (Tryg in Danish, Länsförsäkringar in Swedish, Aviva in English), for the same policyholder and address, with the same policy number, cover, insured object, period and premium, plus what an invoice does not show: sum insured, deductible, coverage lines and exclusions. 20 policies, one PDF per policy.
+
+**They look like real policies** (`dummy_data/render.py`): the insurer's letterhead and colour, the policyholder's address and a box of policy facts (policy number, customer number as on HIRO's invoice, date of issue, reason, broker), the period, the insured risk (address, land register number, construction and alarms for a building; make, registration, chassis number and weight for a vehicle; turnover and staff for liability), a cover table with sums insured and deductibles per section, the premium with its tax (the same tax HIRO's invoice bills) and the total, the main exclusions, special conditions, the terms, the small print (claims, cancellation, complaints, personal data), a signature, and a footer with the insurer's registration line and page numbers on every page. Two A4 pages each, in the insurer's language and number format. Every page says in the footer that it is a fictional sample.
+
+Two differences are on purpose, so HIRO's check against HIPPO has something to find:
 
 | Policy | HIRO's invoice | HIPPO | HIRO's check |
 |---|---|---|---|

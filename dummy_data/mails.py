@@ -15,7 +15,7 @@ from email.utils import format_datetime, make_msgid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .policies import insurers, pdf_bytes, spec_for
+from .policies import insurers, policy_pdf, spec_for
 
 
 def demo_mails() -> dict[str, EmailMessage]:
@@ -36,7 +36,7 @@ def demo_mails() -> dict[str, EmailMessage]:
             f"Kind regards\n{ins.name}\n")
         for p in ins.policies:
             s = spec_for(ins, p)
-            msg.add_attachment(pdf_bytes(s.title, s.lines, s.author), maintype="application", subtype="pdf",
+            msg.add_attachment(policy_pdf(s), maintype="application", subtype="pdf",
                                filename=s.filename)
         out[f"policies_{ins.folder}.eml"] = msg
     return out

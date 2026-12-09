@@ -42,7 +42,8 @@ def test_the_sample_policies_are_the_policies_on_hiros_invoices():
     lines = hiro_invoice_lines()
     if lines is None:
         pytest.skip("the hiro project is not next to this one (HIRO_PROJECT_DIR)")
-    policies = {s.expected["policy_number"]: s.expected for s in policy_specs()}
+    specs = {s.expected["policy_number"]: s for s in policy_specs()}
+    policies = {n: s.expected for n, s in specs.items()}
     missing, differs = [], []
     for line in lines:
         policy = policies.get(line["policy_number"])
@@ -52,8 +53,11 @@ def test_the_sample_policies_are_the_policies_on_hiros_invoices():
         assert (policy["insurer"], policy["policyholder"], policy["currency"]) == (
             line["issuer"], line["customer"], line["currency"]), line["policy_number"]
         assert (policy["period_start"], policy["period_end"]) == (line["period_start"], line["period_end"])
+        tax = specs[line["policy_number"]].policy.tax
         if policy["premium"] != line["premium"]:
             differs.append((line["policy_number"], policy["premium"], line["premium"]))
+        else:  # the tax printed on the policy is the tax the invoice bills
+            assert (tax[1] if tax else 0.0) == line["tax"], line["policy_number"]
     assert missing == ["AVB-339201"]  # HIRO: not in HIPPO
     assert differs == [("CYB-55871-07", 2150.0, 2450.0)]  # HIRO: the premium differs from the policy
     assert set(policies) <= {line["policy_number"] for line in lines}  # nothing here HIRO does not bill
