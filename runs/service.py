@@ -49,7 +49,7 @@ def create_service(
     start_worker: bool = True,
 ) -> FastAPI:
     log = logging.getLogger("hippo.runs")
-    store = RunStore(settings.database_url)
+    store = RunStore(settings.database())
     demo_records = None
     if settings.demo_mode:  # the policies of HIRO's sample invoices, so HIRO's demo can check them
         from dummy_data.register import demo_policies
