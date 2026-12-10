@@ -1,8 +1,8 @@
-# Policy pipeline: web page, pipeline API, run service and its database.
+# Policy pipeline: the service with its web page, the pipeline API, the database.
 #   make up      -> http://localhost:8081  (PORT=... to change)
 #   make down
-# Horizon (the AI task board) runs the same four containers as its HIPPO app,
-# with the same names, so frontend/nginx.conf works in both.
+# Horizon (the AI task board) runs the same two containers as its HIPPO app (the service
+# and the pipeline), with the same names.
 name: policy-pipeline
 
 services:
@@ -18,7 +18,7 @@ services:
     # healthcheck: defined in the Dockerfile (GET /health)
     restart: unless-stopped
 
-  # HIPPO's database (runs/store.py): the PDFs, runs, every read and the corrections.
+  # HIPPO's database (database/): the PDFs, runs, every read and the corrections.
   # On Azure: Azure Database for PostgreSQL, with DATABASE_URL pointing at it.
   hippo-db:
     image: postgres:17-alpine
@@ -34,28 +34,49 @@ services:
       retries: 12
     restart: unless-stopped
 
-  # Keeps the runs (runs/), in hippo-db. Standalone it has no Horizon and no mailbox,
+  # The service (backend/service/) and the web page: keeps the runs in hippo-db. Standalone it has no Horizon and no mailbox,
   # so /runs stays empty; inside Horizon the mail handler hands it the policies.
+  # Before hippo-runs: the tables to the latest revision (backend/database/upgrade.py).
+  hippo-migrate:
+    build:
+      context: ../..   # the project root: hyperparams.py and backend/
+      dockerfile: backend/Dockerfile
+    image: policy-pipeline-api
+    entrypoint: ["python", "-m", "database", "upgrade", "retention"]
+    environment:
+      DATABASE_URL: postgresql://hippo:${HIPPO_DB_PASSWORD:-hippo}@hippo-db:5432/hippo
+      DOCUMENTS_URL: file:///data/documents
+      DOCUMENT_RETENTION_DAYS: ${DOCUMENT_RETENTION_DAYS:-0}
+    read_only: true
+    volumes: ["hippo-documents:/data/documents"]
+    depends_on:
+      hippo-db:
+        condition: service_healthy
+    restart: "no"
+
   hippo-runs:
     build:
       context: ../..   # the project root: hyperparams.py and backend/
       dockerfile: backend/Dockerfile
     image: policy-pipeline-api
-    entrypoint: ["python", "-m", "runs"]
+    entrypoint: ["python", "-m", "service"]
     environment:
       HOST: 0.0.0.0
       PORT: "8002"
       DATABASE_URL: postgresql://hippo:${HIPPO_DB_PASSWORD:-hippo}@hippo-db:5432/hippo
+      MIGRATE_ON_START: "false"   # hippo-migrate has done it
+      DOCUMENTS_URL: file:///data/documents
       PIPELINE_URL: http://hippo-pipeline:8000
       PUBLIC_URL: http://localhost:${PORT:-8081}
     read_only: true         # stores nothing itself: everything is in hippo-db
+    volumes: ["hippo-documents:/data/documents"]
     depends_on:
       hippo-pipeline:
         condition: service_healthy
-      hippo-db:
-        condition: service_healthy
-    expose:
-      - "8002"
+      hippo-migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${PORT:-8081}:8002"   # the web page and its API (service/web.py)
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health')"]
       interval: 10s
@@ -63,27 +84,6 @@ services:
       retries: 6
     restart: unless-stopped
 
-  hippo-web:
-    build: ../../frontend
-    image: policy-pipeline-web
-    ports:
-      - "${PORT:-8081}:8080"   # 8080 is HIRO's page on this machine
-    depends_on:   # restart: nginx keeps the addresses it found at start, so restart it with them
-      hippo-pipeline:
-        condition: service_healthy
-        restart: true
-      hippo-runs:
-        condition: service_healthy
-        restart: true
-    read_only: true
-    tmpfs:
-      - /tmp                # nginx scratch space (pid, temp files), in memory
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-    restart: unless-stopped
-
 volumes:
   hippo-db-data:
+  hippo-documents:

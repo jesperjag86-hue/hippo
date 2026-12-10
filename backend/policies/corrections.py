@@ -1,7 +1,7 @@
 """Corrections: an underwriter fixes a value the pipeline misread, before storing the policy.
 
 A correction never changes a read (the reads are kept as they were); it is its own row in
-HIPPO's database (runs/store.py, table corrections) for one run and one read, and the
+HIPPO's database (database/, table corrections) for one run and one read, and the
 values shown, stored and looked up by other apps are the read's values with the
 corrections on top. Read again starts from a new read, so earlier corrections no longer
 apply to it. Every correction is kept, with who made it and when, which gives accuracy

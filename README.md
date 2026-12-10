@@ -2,7 +2,7 @@
 
 Reads insurance policy PDFs (policy schedules, certificates, renewals) and extracts their key features: who the policyholder and insurer are, the policy number, the line of business, the period, currency, sum insured, deductible and premium, every coverage line and exclusion, and anything an underwriter must check. Then it checks that the policy is complete and consistent, and hands the result to a downstream agent. Built on LangGraph: one branch per PDF (via `Send`), every step result cached on disk under a hash of its hyperparameters and inputs.
 
-It has the same layout as the hiro project (the invoice pipeline, `../hiro`): `main.py` and `hyperparams.py` at the root, the steps in `pipeline/`, the run service that keeps the results in `runs/`, the web page in `frontend/`, sample data in `dummy_data/`.
+It has the same layout as the hiro project (the invoice pipeline, `../hiro`): `main.py` and `hyperparams.py` at the root, the steps in `pipeline/`, the service that keeps the results in `backend/service/` with `database/`, the web page in `frontend/`, sample data in `dummy_data/`.
 
 ## Layout
 
@@ -11,7 +11,9 @@ Like Horizon's: one folder per part, and only what you edit most in the root.
 ```
 README.md  Makefile  CLAUDE.md
 hyperparams.py      every setting of the pipeline (models, prompts, rules): edit here
-backend/            the Python: main.py (the graph), pipeline/, runs/ (the run service), dummy_data/, tests/,
+backend/            the Python: main.py (the graph), pipeline/, dummy_data/, tests/,
+                      service/ (the API and background loop), integrations/ (Horizon, the pipeline API),
+                      policies/ (corrections, storing), database/ (tables, migrations, the run_results view, the queries),
                     pyproject.toml, Dockerfile (built from the root: docker build -f backend/Dockerfile .)
 frontend/           the web page
 deploy/docker/      compose.yaml, and .env with the keys (copy .env.example)
@@ -109,9 +111,9 @@ Horizon (the AI task board) runs this project as its policy app, HIPPO. Horizon 
 | Container | What it does |
 |---|---|
 | `hippo-pipeline` | `POST /policies`: reads one PDF with the settings in `hyperparams.py`; stores nothing (read-only) |
-| `hippo-runs` | the run service (`runs/`, `python -m runs`, port 8002): takes PDFs from Horizon's mail handler (`POST /inbox`), reads each with `hippo-pipeline`, keeps everything in `hippo-db`, reports each run to Horizon's board, and answers other apps' policy lookups (`GET /api/records`). Stores nothing itself (read-only) |
+| `hippo-runs` | the service (`backend/service/`, `python -m service`, port 8002): takes PDFs from Horizon's mail handler (`POST /inbox`), reads each with `hippo-pipeline`, keeps everything in `hippo-db` (the PDFs in `hippo-documents`), reports each run to Horizon's board, answers other apps' policy lookups (`GET /api/records`), and serves the web page with the pipeline's API under `/api` (`service/web.py`) |
 | `hippo-db` | HIPPO's database (PostgreSQL): every PDF, run, read and correction |
-| `hippo-web` | the web page and `frontend/nginx.conf`: `/api/runs`, `/api/info` and `/api/accuracy` go to `hippo-runs`, every other `/api/` to `hippo-pipeline` |
+| `hippo-migrate` | once, before `hippo-runs`: `python -m database upgrade retention` |
 
 **One PDF, one run, one link.** Each PDF is its own run, also when one mail brings several policies. Its id (`hippo-20261208-1a2b3c4d`) is also the task id in Horizon, and the card links to `/runs/<run id>`:
 
@@ -141,11 +143,11 @@ Authorization: Bearer <INBOX_TOKEN>
 
 Newest first, with corrections applied; a run *marked as handled* (it could not be read) is not a policy. HIRO checks each line of a premium invoice against it: premium, period and currency (`HIPPO_URL` in HIRO's settings). The answer has the same shape as before HIPPO was its own project, so HIRO needs no change. In demo mode HIPPO also answers with the demo register (`dummy_data/register.py`): the sample policies above, so HIRO's check works before anyone has stored them. `/api/records` is not exposed through the web page.
 
-The run service's settings are environment variables, not hyperparameters (`runs/settings.py`: `DATABASE_URL`, `PUBLIC_URL`, `PIPELINE_URL`, `HORIZON_URL`, `HORIZON_API_KEY`, `HORIZON_PUBLIC_URL`, `INBOX_TOKEN`, `DEMO_MODE`, `DEMO_CONTROL_TOKEN`, ...). Standalone (`make up` here) it has no Horizon and no mailbox, so `/runs` stays empty. Horizon's demo controls reach `hippo-runs` (`/demo/status`, `pause`, `resume`, `reset`) when `DEMO_MODE=true` and `DEMO_CONTROL_TOKEN` match.
+The run service's settings are environment variables, not hyperparameters (`service/settings.py`: `DATABASE_URL`, `PUBLIC_URL`, `PIPELINE_URL`, `HORIZON_URL`, `HORIZON_API_KEY`, `HORIZON_PUBLIC_URL`, `INBOX_TOKEN`, `DEMO_MODE`, `DEMO_CONTROL_TOKEN`, ...). Standalone (`make up` here) it has no Horizon and no mailbox, so `/runs` stays empty. Horizon's demo controls reach `hippo-runs` (`/demo/status`, `pause`, `resume`, `reset`) when `DEMO_MODE=true` and `DEMO_CONTROL_TOKEN` match.
 
 ## HIPPO's database
 
-Everything HIPPO does is kept in one database (`runs/store.py`), so the result of every read of every PDF can be found afterwards. Nothing is overwritten: **Read again** adds a read, a correction adds a row.
+Everything HIPPO does is kept in one database (`database/`), so the result of every read of every PDF can be found afterwards. Nothing is overwritten: **Read again** adds a read, a correction adds a row.
 
 | Table | One row per | Holds |
 |---|---|---|
@@ -154,7 +156,7 @@ Everything HIPPO does is kept in one database (`runs/store.py`), so the result o
 | `reads` | time the PDF was read | `number` (1, 2, … for Read again), start and end, `outcome` (`ok`, `partial`, `failed`), `settings` (hyperparams.py as used) and `settings_hash`, `answer` (the pipeline's whole answer), `result` (JSON: summary, outcome, values, problems, error), the error |
 | `corrections` | corrected value | `run_id`, `read_number`, `field`, `read_value`, `new_value`, `corrected_by`, `corrected_at` |
 | `outbox` | update for Horizon | sent in order, retried while Horizon is down |
-| `schema_version` | — | which migrations this database has had |
+| `alembic_version` | — | the revision this database is at |
 | `run_results` (view) | finished read | the policy's key features as columns (`insurer`, `policyholder`, `policy_number`, `line_of_business`, `period_start`, `period_end`, `currency`, `sum_insured`, `deductible`, `premium`) next to the run, the mail and the settings; `summary` and `result`; `latest` marks each run's latest read |
 
 ```sql
@@ -169,7 +171,7 @@ SELECT * FROM run_results WHERE task_short_id = 'by6f';
 SELECT field, COUNT(*) FROM corrections GROUP BY field ORDER BY 2 DESC;
 ```
 
-**Where it runs:** PostgreSQL in Docker (`hippo-db`, data in the `hippo-db-data` volume; on Azure: Azure Database for PostgreSQL – Flexible Server) and SQLite for the tests and `make dev-runs` (the same code, SQLAlchemy). `DATABASE_URL` decides. The tables are created on start when missing and never dropped; new nullable columns are added to an existing database. Other changes to existing tables are migrations: numbered steps in `migrations()` in `runs/store.py`, each run once per database (`schema_version`). There are none yet. `TEST_DATABASE_URL=postgresql://…/hippo_test make test-py tests/test_runs.py` also runs the run-service tests on PostgreSQL (it empties that database: never point it at real data).
+**Where it runs:** PostgreSQL in Docker (`hippo-db`, data in the `hippo-db-data` volume; on Azure: Azure Database for PostgreSQL – Flexible Server) and SQLite for the tests and `make dev-runs` (the same code, SQLAlchemy). `DATABASE_URL` decides. **Changing the tables: Alembic.** Every change is a revision in `backend/database/alembic/versions/` (`0001_baseline`: the tables as they were in December 2026; `0002`: documents outside the database). `python -m database upgrade` brings a database to the latest revision and rebuilds the `run_results` view; in Docker the one-shot `hippo-migrate` runs it before the service, which then refuses an older database (`MIGRATE_ON_START=false`); locally and in the tests the service upgrades on start. **The documents are not in the database** when `DOCUMENTS_URL` is set (Docker: the volume `hippo-documents`; Azure: Blob Storage); `DOCUMENT_RETENTION_DAYS` removes a stored run's document that many days after it was stored, keeping the run and its reads (0: kept). `TEST_DATABASE_URL=postgresql://…/hippo_test make test-py tests/test_runs.py` also runs the run-service tests on PostgreSQL (it empties that database: never point it at real data).
 
 ## Run as a service (Docker)
 
@@ -197,8 +199,11 @@ Put keys in `.env` in the project root (gitignored; `.env.example` is the templa
 ```
 main.py, hyperparams.py      the graph and its settings (shipped to other people: keep them minimal)
 pipeline/                    the steps (nodes/), cache, LLM clients, runner, HTTP API: stateless
-runs/                        the run service: database, Horizon, worker, corrections, lookups
-frontend/                    the web page (React + Vite) and its nginx.conf
+service/                     the service: the API, the background loop, settings
+integrations/                Horizon, the pipeline API
+policies/                     corrections, storing, lookups (review.py)
+database/                    tables, revisions (alembic/), the documents, the run_results view, the queries
+frontend/                    the web page (React + Vite), served by the service
 dummy_data/                  sample policies, answer files, the demo register
 tests/                       pytest (no API calls)
 .data/<company>/*.pdf        input (not in the repository)
@@ -219,6 +224,6 @@ All of them live in `hyperparams.py`: one frozen class per step (`ParseParams`, 
 
 ## Not done yet
 
-- Storing is HIPPO's own database: connect the real administrative tool in `runs/service.py` (`store_result`).
+- Storing is HIPPO's own database: connect the real administrative tool in `service/api.py` (`store_result`).
 - Clause comparison against a library of standard clauses (today the `cover` step only flags clauses it thinks are non-standard).
 - Policies longer than the model's context: one call per step reads the whole text.

@@ -1,6 +1,6 @@
 """What HIPPO and the underwriter do with a read policy, before and when storing it:
 
-- corrections of values the pipeline misread (runs/corrections.py): the page, the card's
+- corrections of values the pipeline misread (policies/corrections.py): the page, the card's
   line on Horizon's board and the stored policy then use the corrected values;
 - storing: the policy becomes one of HIPPO's policies, which other apps look up by policy
   number (GET /api/records; HIRO checks premium invoices against them);
@@ -13,9 +13,9 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from .corrections import CorrectionError, CorrectionRules, apply_corrections, check_field, parse_value
-from .reading import needs_check, policy_line
-from .store import Run, RunStore
+from policies.corrections import CorrectionError, CorrectionRules, apply_corrections, check_field, parse_value
+from integrations.pipeline import needs_check, policy_line
+from database import Run, RunStore
 
 
 @dataclass(frozen=True)

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.parse import quote
 
-from .settings import RunServiceSettings
+from service.settings import RunServiceSettings
 
 
 class ReadFailed(Exception):

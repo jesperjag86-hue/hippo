@@ -1,4 +1,4 @@
-"""The run service (runs/): HIPPO inside Horizon. A fake pipeline and a fake Horizon:
+"""The service (service/, with database/ and integrations/): HIPPO inside Horizon. A fake pipeline and a fake Horizon:
 no API is called, nothing leaves the test."""
 
 from __future__ import annotations
@@ -14,12 +14,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from runs.horizon import HttpAnswer
-from runs.multipart import parse_form
-from runs.reading import PipelineClient, PipelineDown, ReadFailed, result_line
-from runs.service import create_service
-from runs.settings import RunServiceSettings
-from runs.store import RunStore
+from integrations.horizon import HttpAnswer
+from service.multipart import parse_form
+from integrations.pipeline import PipelineClient, PipelineDown, ReadFailed, result_line
+from service.api import create_service
+from service.settings import RunServiceSettings
+from database import RunStore
 
 PDF = b"%PDF-1.4 test policy"
 READY = ("Vesterhavets Byggeselskab A/S: policy 40-118-0233 (commercial property: building), "
@@ -447,6 +447,7 @@ def test_an_older_database_gets_the_new_columns_and_keeps_its_data(tmp_path):
     store.add("a.pdf", PDF, mail())
     with store.engine.begin() as c:  # the database as an older version of HIPPO left it
         c.execute(text("DROP VIEW run_results"))
+        c.execute(text("DROP TABLE alembic_version"))  # from before Alembic
         c.execute(text("DROP INDEX ix_runs_task_short_id"))
         c.execute(text("ALTER TABLE runs DROP COLUMN task_short_id"))
     newer = RunStore(url)
